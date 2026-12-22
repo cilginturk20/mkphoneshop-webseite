@@ -71,18 +71,37 @@
     return new Date(j, monat - 1, tag);
   }
   const feiertagListe = {};
-  function feiertag(datum) {
+  function feiertag(datum) { // Name des Feiertags oder ""
     const j = datum.getFullYear();
     if (!feiertagListe[j]) {
       const o = ostersonntag(j), plus = (n) => isoTag(new Date(j, o.getMonth(), o.getDate() + n));
-      // Neujahr, Tag der Arbeit, Tag der Deutschen Einheit, Allerheiligen, 1./2. Weihnachtstag,
-      // Karfreitag, Ostermontag, Christi Himmelfahrt, Pfingstmontag, Fronleichnam
-      feiertagListe[j] = new Set([`${j}-01-01`, `${j}-05-01`, `${j}-10-03`, `${j}-11-01`, `${j}-12-25`, `${j}-12-26`,
-        plus(-2), plus(1), plus(39), plus(50), plus(60)]);
+      feiertagListe[j] = {
+        [`${j}-01-01`]: "Neujahr", [`${j}-05-01`]: "Tag der Arbeit", [`${j}-10-03`]: "Tag der Deutschen Einheit",
+        [`${j}-11-01`]: "Allerheiligen", [`${j}-12-25`]: "1. Weihnachtstag", [`${j}-12-26`]: "2. Weihnachtstag",
+        [plus(-2)]: "Karfreitag", [plus(1)]: "Ostermontag", [plus(39)]: "Christi Himmelfahrt",
+        [plus(50)]: "Pfingstmontag", [plus(60)]: "Fronleichnam",
+      };
     }
-    return feiertagListe[j].has(isoTag(datum));
+    return feiertagListe[j][isoTag(datum)] || "";
   }
-  const zeitenAmDatum = (datum) => (feiertag(datum) ? [] : zeitenAm(wochentag(datum)));
+  // Reihenfolge: Sondertag aus dem Profil (z. B. Heiligabend) vor Feiertag vor Wochentag
+  const sondertag = (datum) => (L.sondertage || []).find((t) => t.datum === isoTag(datum));
+  const zeitenAmDatum = (datum) => {
+    const s = sondertag(datum);
+    return s ? s.zeiten : feiertag(datum) ? [] : zeitenAm(wochentag(datum));
+  };
+
+  // Abweichende Tage der nächsten zwei Wochen (Sondertage und Feiertage, die sonst offen wären)
+  function abweichendeTage(jetzt = new Date()) {
+    const liste = [];
+    for (let i = 0; i < 14; i++) {
+      const d = new Date(jetzt.getFullYear(), jetzt.getMonth(), jetzt.getDate() + i);
+      const s = sondertag(d), z = zeitenAmDatum(d);
+      if (JSON.stringify(z) === JSON.stringify(zeitenAm(wochentag(d)))) continue;
+      liste.push({ datum: d, name: (s && s.name) || feiertag(d), zeiten: z });
+    }
+    return liste;
+  }
 
   function statusText(jetzt = new Date()) {
     if (!zeiten) return null;
@@ -120,6 +139,12 @@
         tbody.innerHTML = zeilen.join("");
         tbody.closest("table").hidden = false;
         text.hidden = true;
+        const sonder = $("[data-sonderzeiten]", karte), tage14 = L.zeiten_platzhalter ? [] : abweichendeTage();
+        if (sonder) {
+          $("tbody", sonder).innerHTML = tage14.map((t) =>
+            `<tr><td>${KURZ[wochentag(t.datum)]} ${t.datum.getDate()}.${t.datum.getMonth() + 1}. ${esc(t.name)}</td><td>${t.zeiten.length ? t.zeiten.map(([v, b]) => `${v} – ${b}`).join(", ") : "geschlossen"}</td></tr>`).join("");
+          sonder.hidden = !tage14.length;
+        }
         const s = statusText();
         if (s && !L.zeiten_platzhalter) { punkt.textContent = s.text; punkt.className = "status-punkt " + (s.offen ? "offen" : "zu"); punkt.hidden = false; }
       } else if (freitext) {
@@ -529,7 +554,7 @@
   const terminSlots = (d) => {
     // Halbe Stunden innerhalb der Öffnungszeiten; heute erst ab jetzt + 1 Stunde.
     const jetzt = new Date();
-    const z = zeiten ? zeitenAm(wochentag(d)) : (wochentag(d) === 6 ? [] : [["10:00", "18:00"]]);
+    const z = zeiten ? zeitenAmDatum(d) : (feiertag(d) || wochentag(d) === 6 ? [] : [["10:00", "18:00"]]);
     const frueh = isoTag(d) === isoTag(jetzt) ? jetzt.getHours() * 60 + jetzt.getMinutes() + 60 : 0;
     const liste = [];
     for (const [v, b] of z) for (let m = minuten(v); m + 30 <= minuten(b); m += 30) if (m >= frueh) liste.push(hhmm(m));
@@ -545,7 +570,7 @@
     const tage = [];
     for (let i = 0; tage.length < 14 && i < 30; i++) {
       const d = new Date(jetzt.getFullYear(), jetzt.getMonth(), jetzt.getDate() + i);
-      if (!feiertag(d) && terminSlots(d).length) tage.push(d);
+      if (terminSlots(d).length) tage.push(d);
     }
     tageBox.innerHTML = tage.map((d) => {
       const heute = isoTag(d) === isoTag(jetzt);

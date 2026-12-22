@@ -213,6 +213,8 @@ a.kachel:hover { text-decoration: none; transform: translateY(-3px) scale(1.01);
 .zeiten td:last-child { text-align: right; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .zeiten tr.heute td { font-weight: 600; color: var(--text); }
 .zeiten tr:last-child td { border-bottom: 0; }
+[data-sonderzeiten] { margin-top: 18px; }
+[data-sonderzeiten] h4 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
 .status-punkt { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; margin-bottom: 12px; }
 .status-punkt::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--text-3); }
 .status-punkt.offen { color: var(--gruen); }
