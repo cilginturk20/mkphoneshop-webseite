@@ -530,7 +530,7 @@ h1 + .unterzeile { animation: auftritt 1s var(--weich) .1s both; }
 .orte a[aria-current="page"] { background: var(--akzent); color: #fff; }
 
 /* ---------- Einstiegsfilm (Startseite) ----------
-   Eine Bildfolge auf schwarzem Grund, gesteuert vom Scrollen (app.js, filmStarten). Die Bühne bleibt stehen,
+   Eine Bildfolge, die ringsum ins Schwarz ausläuft, gesteuert vom Scrollen (app.js, filmStarten). Die Bühne bleibt stehen,
    während der Abschnitt vorbeiläuft. Hochformat: Text oben, Gerät darunter. Querformat: Text links, Gerät rechts. */
 .film { background: #000; color: #f5f5f7; margin-top: -53px; position: relative; }
 .film.laeuft { height: 250vh; height: 250svh; }
@@ -545,7 +545,7 @@ h1 + .unterzeile { animation: auftritt 1s var(--weich) .1s both; }
 .film .unterzeile { color: #a1a1a6; text-wrap: balance; max-width: 21em; margin: 12px auto 0; font-size: clamp(17px, 2.2vw, 24px); }
 .film .knopfreihe { justify-content: center; margin-top: 20px; }
 .film .knopf.zweit { background: rgba(255, 255, 255, .14); color: #f5f5f7; border-color: transparent; box-shadow: none; }
-.film-bild { position: relative; min-height: 0; animation: film-auf 1.6s ease both; }
+.film-bild { position: relative; min-height: 0; margin-top: clamp(-60px, (100svh - 640px) * .7, 0px); /* kleine Handys: Bild rückt hoch */ animation: film-auf 1.6s ease both; }
 @keyframes film-auf { from { opacity: 0; } }
 .film-bild img, .film-bild canvas { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; object-position: 50% 0; }
 .film-bild canvas { opacity: 0; }
@@ -559,10 +559,10 @@ h1 + .unterzeile { animation: auftritt 1s var(--weich) .1s both; }
   .film-titel { font-size: clamp(34px, min(4.8vw, 10.5svh), 92px); }
   .film .unterzeile { margin-left: 0; margin-right: 0; margin-top: clamp(8px, 2svh, 18px); font-size: clamp(16px, min(1.75vw, 3.6svh), 26px); }
   .film .knopfreihe { justify-content: flex-start; margin-top: clamp(14px, 3.6svh, 32px); }
-  .film-bild { position: absolute; inset: 0; }
-  .film-bild img, .film-bild canvas { inset: 0 auto auto 76%; width: auto; height: 100%; aspect-ratio: 16 / 9; transform: translateX(-69%); }
+  .film-bild { position: absolute; inset: 0; margin-top: 0; }
+  .film-bild img, .film-bild canvas { inset: auto auto 0 72%; width: auto; height: min(100%, 55vw); /* fast quadratische Fenster: ganzes Handy */ aspect-ratio: 16 / 9; transform: translateX(-70%); }
 }
-@media (min-aspect-ratio: 13/10) and (max-width: 760px) { .film-texte { bottom: calc(66px + env(safe-area-inset-bottom)); } }
+@media (min-aspect-ratio: 13/10) and (max-width: 760px) { .film-texte { bottom: calc(66px + env(safe-area-inset-bottom)); } .film-bild img, .film-bild canvas { left: 75.5%; } .film .unterzeile { max-width: 16em; } }
 /* Kopf- und Tab-Leiste dunkel, solange sie über dem Film liegen */
 .ueber-film .kopf, .ueber-film .tabs { --glas: rgba(0, 0, 0, .62); --text: #f5f5f7; --linie-2: transparent; --akzent-text: var(--akzent-dunkel, #2997ff); }
 .ueber-film .logo img { filter: invert(1); }
