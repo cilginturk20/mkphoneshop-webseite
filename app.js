@@ -627,6 +627,85 @@
     });
   });
 
+  // ------------------------------------------------------------ Einstiegsfilm (Startseite)
+  // Der Rollweg des Abschnitts (0 bis 1) bestimmt, welches Bild der Folge zu sehen ist. Geladen wird von grob nach
+  // fein: erst jedes 16. Bild, dann die Lücken. So läuft der Film sofort und wird mit jedem Bild flüssiger.
+  function filmStarten() {
+    const film = $("#film");
+    if (!film) return;
+    const leisten = () => { const r = film.getBoundingClientRect(); document.body.classList.toggle("ueber-film", r.bottom > 26); };
+    addEventListener("scroll", leisten, { passive: true });
+    addEventListener("resize", leisten); // in einem unsichtbaren Fenster geladen, erst später groß
+    leisten();
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches || !window.createImageBitmap) return;
+    film.classList.add("laeuft");
+    const zahl = Number(film.dataset.bilder), ort = film.dataset.ort, buehne = $(".film-buehne", film), schritte = $$(".film-schritt", film);
+    const leinwand = $("canvas", film), stift = leinwand.getContext("2d", { alpha: false });
+    const hochkant = matchMedia("(max-aspect-ratio: 13/10)"), sparen = navigator.connection && navigator.connection.saveData;
+    let art = "", dateien = [], fertig = new Map(), gemalt = -1, ist = -1, aktiv = false, zuletzt = 0, stufe = -1;
+    const klemme = (x) => Math.min(1, Math.max(0, x));
+    // Entpackt wird im Hintergrund und nur rund um die aktuelle Stelle: So ruckelt nichts, und der Speicher bleibt klein.
+    const entpacken = (ziel) => {
+      for (const [i, b] of fertig) if (Math.abs(i - ziel) > 12) { if (b) b.close(); fertig.delete(i); }
+      for (let d = 0; d <= 8; d++) for (const i of d ? [ziel + d, ziel - d] : [ziel]) {
+        if (!dateien[i] || fertig.has(i)) continue;
+        const quelle = dateien, ablage = fertig;
+        ablage.set(i, null);
+        createImageBitmap(quelle[i]).then((b) => { if (ablage === fertig && ablage.has(i)) { ablage.set(i, b); zeichnen(); } else b.close(); }, () => ablage.delete(i));
+      }
+    };
+    const zeichnen = () => {
+      const ziel = Math.round(klemme(ist / .9) * (zahl - 1)); // das letzte Zehntel des Wegs steht das fertige Bild
+      let da = ziel; // noch nicht geladen: nächstes vorhandenes
+      for (let d = 0; d < zahl; d++) { if (dateien[ziel - d]) { da = ziel - d; break; } if (dateien[ziel + d]) { da = ziel + d; break; } }
+      entpacken(da);
+      let nr = -1;
+      for (const [i, b] of fertig) if (b && (nr < 0 || Math.abs(i - da) < Math.abs(nr - da))) nr = i;
+      if (nr < 0 || nr === gemalt) return;
+      const bild = fertig.get(nr);
+      if (leinwand.width !== bild.width || leinwand.height !== bild.height) { leinwand.width = bild.width; leinwand.height = bild.height; }
+      stift.drawImage(bild, 0, 0);
+      gemalt = nr;
+      leinwand.classList.add("bereit");
+    };
+    const laden = () => {
+      const neu = hochkant.matches ? "h" : "b";
+      if (neu === art) return;
+      for (const b of fertig.values()) if (b) b.close();
+      art = neu; dateien = []; fertig = new Map(); gemalt = -1; leinwand.classList.remove("bereit");
+      const reihe = [], ablage = dateien;
+      for (const schritt of sparen ? [16, 8] : [16, 8, 4, 2, 1]) for (let i = 0; i < zahl; i += schritt) if (!reihe.includes(i)) reihe.push(i);
+      const naechstes = async () => {
+        while (reihe.length && ablage === dateien) {
+          const i = reihe.shift();
+          try {
+            const antwort = await fetch(`${ort}/${neu}-${String(i).padStart(2, "0")}.webp`);
+            if (antwort.ok) { ablage[i] = await antwort.blob(); if (ablage === dateien) zeichnen(); }
+          } catch { /* ein fehlendes Bild stört nicht, das nächste vorhandene springt ein */ }
+        }
+      };
+      for (let k = 0; k < 6; k++) naechstes();
+    };
+    const malen = (jetzt) => {
+      const dauer = Math.min(100, Math.max(0, jetzt - zuletzt)); zuletzt = jetzt; // nach Zeit, nicht nach Bildern: überall gleich schnell
+      const r = film.getBoundingClientRect(), soll = klemme(-r.top / Math.max(1, r.height - buehne.offsetHeight));
+      ist = ist < 0 ? soll : ist + (soll - ist) * (1 - Math.exp(-dauer / 90));
+      if (Math.abs(soll - ist) < .0008) ist = soll;
+      zeichnen();
+      const s = ist < .16 ? 0 : ist < .64 ? 1 : 2;
+      if (s !== stufe) { stufe = s; schritte.forEach((x, i) => { x.classList.toggle("aktiv", i === s); x.classList.toggle("vorbei", i < s); }); }
+      aktiv = ist !== soll;
+      if (aktiv) requestAnimationFrame(malen);
+    };
+    const anstossen = () => { if (!aktiv) { aktiv = true; zuletzt = performance.now(); requestAnimationFrame(malen); } };
+    addEventListener("scroll", anstossen, { passive: true });
+    addEventListener("resize", anstossen);
+    hochkant.addEventListener("change", () => { laden(); anstossen(); });
+    malen(performance.now());
+    if (document.readyState === "complete") laden(); else addEventListener("load", laden); // erst die Seite, dann der Film
+  }
+  filmStarten();
+
   // ------------------------------------------------------------ Einblenden beim Scrollen
   if ("IntersectionObserver" in window) {
     const sichtbar = new IntersectionObserver((eintraege) => eintraege.forEach((e) => {
