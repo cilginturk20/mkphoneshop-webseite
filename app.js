@@ -9,6 +9,7 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const sym = (n, k = "") => `<svg${k ? ` class="${k}"` : ""} aria-hidden="true" focusable="false"><use href="#s-${n}"/></svg>`;
   const SEITE = document.body.dataset.seite;
+  const ruhig = matchMedia("(prefers-reduced-motion: reduce)").matches; // „Bewegung reduzieren“ im Gerät eingestellt
   const L = D.laden;
   const TAGE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
   const KURZ = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
@@ -122,6 +123,7 @@
   }
 
   function zeitenZeigen(freitext) {
+    inselZeigen();
     const heute = wochentag(new Date());
     $$("#oeffnungszeiten").forEach((karte) => {
       const tbody = $("[data-zeiten]", karte), text = $("[data-zeiten-text]", karte), punkt = $("[data-status]", karte);
@@ -648,7 +650,81 @@
     });
   }
 
+  // ------------------------------------------------------------ Dynamik (Startseite)
+  // Insel: schwarze Kapsel mit dem Laden-Stand. Wächst beim Laden auf Textbreite, Antippen klappt die Kontaktwege auf.
+  function inselZeigen() {
+    const insel = $("#insel"), s = statusText();
+    if (!insel) return;
+    if (!s || L.zeiten_platzhalter) { insel.hidden = true; return; }
+    $("[data-insel-text]", insel).textContent = s.text;
+    insel.classList.toggle("offen", s.offen);
+    const neu = insel.hidden;
+    insel.hidden = false;
+    const breite = () => insel.style.setProperty("--b", `${$(".insel-zeile", insel).offsetWidth + 38}px`);
+    if (neu && !ruhig) setTimeout(breite, 700); else breite();
+  }
+  function inselVerdrahten() {
+    const insel = $("#insel"), kopf = insel && $(".insel-kopf", insel);
+    if (!insel) return;
+    const stellen = (auf) => { insel.classList.toggle("auf", auf); kopf.setAttribute("aria-expanded", String(auf)); };
+    kopf.addEventListener("click", () => stellen(!insel.classList.contains("auf")));
+    document.addEventListener("click", (ev) => { if (!insel.contains(ev.target)) stellen(false); });
+    insel.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { stellen(false); kopf.focus(); } });
+  }
+
+  // Die gezeichneten Handys zeigen die echte Uhrzeit.
+  function uhrStellen() {
+    const d = new Date();
+    $$("[data-uhr-zeit]").forEach((t) => { t.textContent = `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; });
+  }
+
+  // Reparatur-Szene: Der Rollweg des Abschnitts (0 bis 1) steuert, wie weit das Handy zerlegt und wieder heil ist.
+  // Das Skript setzt nur wenige Werte, gezeichnet wird im CSS. Es läuft nur, solange sich etwas bewegt.
+  function szeneStarten() {
+    const szene = $("#szene");
+    if (!szene || ruhig) return;
+    szene.classList.add("laeuft");
+    const buehne = $(".szene-buehne", szene), schritte = $$(".szene-schritt", szene);
+    const klemme = (x) => Math.min(1, Math.max(0, x));
+    const teil = (p, von, bis) => { const t = klemme((p - von) / (bis - von)); return t * t * (3 - 2 * t); };
+    let ist = -1, aktiv = false, stufe = -1;
+    const malen = () => {
+      const r = szene.getBoundingClientRect(), soll = klemme(-r.top / Math.max(1, r.height - buehne.offsetHeight));
+      ist = ist < 0 ? soll : ist + (soll - ist) * .16;
+      if (Math.abs(soll - ist) < .0006) ist = soll;
+      const setze = (name, wert) => szene.style.setProperty(name, wert.toFixed(4));
+      setze("--kippen", teil(ist, .1, .32) - teil(ist, .72, .9)); // schräg legen und wieder aufrichten
+      setze("--alt", teil(ist, .2, .46));                          // kaputtes Display hebt ab und verschwindet
+      setze("--neu", teil(ist, .48, .74));                         // neues Display senkt sich ein
+      setze("--licht", teil(ist, .8, .92));                        // Bild geht an
+      document.body.classList.toggle("ueber-szene", r.top <= 26 && r.bottom >= innerHeight - 30); // Leisten dunkel, solange sie über der Szene liegen
+      const s = ist < .2 ? 0 : ist < .48 ? 1 : ist < .8 ? 2 : 3;
+      if (s !== stufe) { stufe = s; szene.dataset.stufe = s; schritte.forEach((x, i) => { x.classList.toggle("aktiv", i === s); x.classList.toggle("vorbei", i < s); }); }
+      aktiv = ist !== soll;
+      if (aktiv) requestAnimationFrame(malen);
+    };
+    const anstossen = () => { if (!aktiv) { aktiv = true; requestAnimationFrame(malen); } };
+    addEventListener("scroll", anstossen, { passive: true });
+    addEventListener("resize", anstossen);
+    malen();
+  }
+
+  // Kacheln: Licht folgt dem Mauszeiger, die Kachel neigt sich leicht. Nur mit Maus, nicht am Handy.
+  function kachelnBeleben() {
+    if (ruhig || !matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+    $$("a.kachel").forEach((k) => k.addEventListener("pointermove", (ev) => {
+      const r = k.getBoundingClientRect(), x = (ev.clientX - r.left) / r.width, y = (ev.clientY - r.top) / r.height;
+      k.style.setProperty("--lx", `${(x * 100).toFixed(1)}%`); k.style.setProperty("--ly", `${(y * 100).toFixed(1)}%`);
+      k.style.setProperty("--nx", `${((.5 - y) * 5).toFixed(2)}deg`); k.style.setProperty("--ny", `${((x - .5) * 6).toFixed(2)}deg`);
+    }));
+  }
+
   // ------------------------------------------------------------ Start
+  inselVerdrahten();
+  uhrStellen();
+  szeneStarten();
+  kachelnBeleben();
+  setInterval(() => { uhrStellen(); inselZeigen(); }, 30000);
   zeitenZeigen();
   finderZeigen();
   liveHolen().then((site) => {
