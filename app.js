@@ -687,10 +687,11 @@
     const buehne = $(".szene-buehne", szene), schritte = $$(".szene-schritt", szene);
     const klemme = (x) => Math.min(1, Math.max(0, x));
     const teil = (p, von, bis) => { const t = klemme((p - von) / (bis - von)); return t * t * (3 - 2 * t); };
-    let ist = -1, aktiv = false, stufe = -1;
-    const malen = () => {
+    let ist = -1, aktiv = false, stufe = -1, zuletzt = 0;
+    const malen = (jetzt = performance.now()) => {
+      const dauer = Math.min(100, Math.max(0, jetzt - zuletzt)); zuletzt = jetzt; // nach Zeit statt nach Bildern: im Stromsparmodus gleich schnell
       const r = szene.getBoundingClientRect(), soll = klemme(-r.top / Math.max(1, r.height - buehne.offsetHeight));
-      ist = ist < 0 ? soll : ist + (soll - ist) * .16;
+      ist = ist < 0 ? soll : ist + (soll - ist) * (1 - Math.exp(-dauer / 95));
       if (Math.abs(soll - ist) < .0006) ist = soll;
       const setze = (name, wert) => szene.style.setProperty(name, wert.toFixed(4));
       setze("--kippen", teil(ist, .1, .32) - teil(ist, .72, .9)); // schräg legen und wieder aufrichten
@@ -703,7 +704,7 @@
       aktiv = ist !== soll;
       if (aktiv) requestAnimationFrame(malen);
     };
-    const anstossen = () => { if (!aktiv) { aktiv = true; requestAnimationFrame(malen); } };
+    const anstossen = () => { if (!aktiv) { aktiv = true; zuletzt = performance.now(); requestAnimationFrame(malen); } };
     addEventListener("scroll", anstossen, { passive: true });
     addEventListener("resize", anstossen);
     malen();
