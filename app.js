@@ -641,7 +641,7 @@
     film.classList.add("laeuft");
     const zahl = Number(film.dataset.bilder), ort = film.dataset.ort, buehne = $(".film-buehne", film), schritte = $$(".film-schritt", film);
     const leinwand = $("canvas", film), stift = leinwand.getContext("2d", { alpha: false });
-    const hochkant = matchMedia("(max-aspect-ratio: 13/10)"), sparen = navigator.connection && navigator.connection.saveData;
+    const hochkant = matchMedia("(max-aspect-ratio: 9/10)"), sparen = navigator.connection && navigator.connection.saveData;
     let art = "", dateien = [], fertig = new Map(), gemalt = -1, ist = -1, aktiv = false, zuletzt = 0, stufe = -1;
     const klemme = (x) => Math.min(1, Math.max(0, x));
     // Entpackt wird im Hintergrund und nur rund um die aktuelle Stelle: So ruckelt nichts, und der Speicher bleibt klein.
