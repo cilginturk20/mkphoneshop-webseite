@@ -121,8 +121,13 @@
     return { offen: false, text: "Geschlossen" };
   }
 
+  // Geschützte Leerzeichen: Eine Zeile bricht nur zwischen zwei Zeiträumen um, nie mitten in einem.
+  const zeitenText = (z) => (z.length ? z.map(([v, b]) => `${v}\u00a0–\u00a0${b}`).join(", ") : "geschlossen");
+
   function zeitenZeigen(freitext) {
     const heute = wochentag(new Date());
+    const kurz = $("[data-status-kurz]"), jetzt = L.zeiten_platzhalter ? null : statusText();
+    if (kurz) { kurz.hidden = !jetzt; if (jetzt) { kurz.textContent = jetzt.text; kurz.className = "status-punkt " + (jetzt.offen ? "offen" : "zu"); } }
     $$("#oeffnungszeiten").forEach((karte) => {
       const tbody = $("[data-zeiten]", karte), text = $("[data-zeiten-text]", karte), punkt = $("[data-status]", karte);
       if (zeiten) {
@@ -133,7 +138,7 @@
           while (j + 1 < 7 && JSON.stringify(zeitenAm(j + 1)) === a) j++;
           const z = zeitenAm(i);
           const tage = []; for (let k = i; k <= j; k++) tage.push(k);
-          zeilen.push(`<tr class="${tage.includes(heute) ? "heute" : ""}"><td>${i === j ? TAGE[i] : `${TAGE[i]} – ${TAGE[j]}`}</td><td>${z.length ? z.map(([v, b]) => `${v} – ${b}`).join(", ") : "geschlossen"}</td></tr>`);
+          zeilen.push(`<tr class="${tage.includes(heute) ? "heute" : ""}"><td>${i === j ? TAGE[i] : `${TAGE[i]} – ${TAGE[j]}`}</td><td>${zeitenText(z)}</td></tr>`);
           i = j + 1;
         }
         tbody.innerHTML = zeilen.join("");
@@ -142,7 +147,7 @@
         const sonder = $("[data-sonderzeiten]", karte), tage14 = L.zeiten_platzhalter ? [] : abweichendeTage();
         if (sonder) {
           $("tbody", sonder).innerHTML = tage14.map((t) =>
-            `<tr><td>${KURZ[wochentag(t.datum)]} ${t.datum.getDate()}.${t.datum.getMonth() + 1}. ${esc(t.name)}</td><td>${t.zeiten.length ? t.zeiten.map(([v, b]) => `${v} – ${b}`).join(", ") : "geschlossen"}</td></tr>`).join("");
+            `<tr><td>${KURZ[wochentag(t.datum)]} ${t.datum.getDate()}.${t.datum.getMonth() + 1}. ${esc(t.name)}</td><td>${zeitenText(t.zeiten)}</td></tr>`).join("");
           sonder.hidden = !tage14.length;
         }
         const s = statusText();
@@ -177,7 +182,7 @@
       L.telefon = site.phone;
       L.telefon_link = "tel:" + site.phone.replace(/[^\d+]/g, "");
       $$('a[href^="tel:"]').forEach((a) => { a.href = L.telefon_link; });
-      $$('[data-kontakt="telefon"] .wert').forEach((w) => { w.textContent = site.phone; });
+      $$('[data-kontakt="telefon"] .wert, [data-telefon]').forEach((w) => { w.textContent = site.phone; });
     }
     if (site.email) {
       L.email = site.email;
@@ -205,17 +210,32 @@
   blatt.addEventListener("click", (ev) => { if (ev.target === blatt) blatt.close(); });
 
   const NACHRICHT = D.anfragen === "nachricht" && !D.dienst.store_id; // Formulare öffnen WhatsApp/E-Mail mit fertigem Text
-  const KONTAKT_HINWEIS = NACHRICHT ? "Freiwillig – falls Sie lieber zurückgerufen werden möchten." : "Telefon oder E-Mail genügt.";
+  const telefonFeld = (text) => `<label class="feld"><span>${text}</span><input name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="50"></label>`;
   const KONTAKT_HTML = `
-    <label class="feld"><span>Name</span><input name="name" autocomplete="name" maxlength="120" required></label>
-    <div class="zwei-spalten">
-      <label class="feld"><span>Telefon</span><input name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="50"></label>
+    <label class="feld"><span>Ihr Name</span><input name="name" autocomplete="name" maxlength="120" required></label>
+    ${NACHRICHT ? telefonFeld("Telefon (freiwillig, falls wir Sie anrufen sollen)") : `<div class="zwei-spalten">${telefonFeld("Telefon")}
       <label class="feld"><span>E-Mail</span><input name="email" type="email" autocomplete="email" inputmode="email" maxlength="254"></label>
-    </div>
-    <p class="klein leise" style="margin:-4px 0 0">${KONTAKT_HINWEIS}</p>
+    </div><p class="klein leise" style="margin:-4px 0 0">Telefon oder E-Mail genügt.</p>`}
     <label class="honig" aria-hidden="true">Webseite<input name="website" tabindex="-1" autocomplete="off"></label>
     <p class="klein leise" style="margin:0">Wir nutzen Ihre Angaben nur für diese Anfrage. Mehr in der <a href="datenschutz.html">Datenschutzerklärung</a>.</p>
     <div class="meldung fehler" data-fehler hidden></div>`;
+
+  // Abschicken: Der Knopf sagt, was er öffnet (wie senden_knoepfe in bauen.py).
+  const sendenHtml = (text) => (NACHRICHT
+    ? `<div class="senden-wahl"><button class="knopf breit" type="submit" value="whatsapp">In WhatsApp öffnen</button><button class="knopf zweit breit" type="submit" value="mail">Als E-Mail öffnen</button></div>`
+    : `<button class="knopf breit" type="submit">${esc(text)}</button>`);
+  const waLink = (text) => (L.whatsapp ? `${L.whatsapp}?text=${encodeURIComponent(text)}` : "");
+  const mailLink = (betreff, text) => `mailto:${L.email}?subject=${encodeURIComponent(betreff)}&body=${encodeURIComponent(text.replace(/\n/g, "\r\n"))}`;
+
+  async function kopieren(knopf, text) {
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch { // ältere Browser
+      const feld = document.createElement("textarea");
+      feld.value = text; feld.style.cssText = "position:fixed;opacity:0"; (knopf.closest("dialog") || document.body).append(feld);
+      feld.select(); ok = document.execCommand("copy"); feld.remove();
+    }
+    knopf.textContent = ok ? "Text ist kopiert" : "Bitte den Text unten markieren";
+  }
 
   const alternativen = () => `<div class="alternativen">
       <a href="${esc(L.telefon_link)}">${sym("telefon")}Anrufen</a>
@@ -233,13 +253,13 @@
   }
 
   function pruefen(form, p) {
-    if (!p.name) return ["Bitte Ihren Namen eintragen.", "name"];
     if (!NACHRICHT && !p.phone && !p.email) return ["Bitte Telefon oder E-Mail angeben, damit wir antworten können.", "phone"];
     if (p.email && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(p.email)) return ["Die E-Mail-Adresse sieht nicht vollständig aus.", "email"];
     if (p.phone && !/^[+()0-9 /.-]{4,50}$/.test(p.phone)) return ["Bitte die Telefonnummer nur mit Ziffern eintragen.", "phone"];
-    if (p.kind === "repair" && !p.device) return ["Bitte das Gerät angeben.", "device"];
+    if (p.kind !== "general" && !p.device) return ["Bitte das Gerät angeben.", "device"];
     if (!p.problem) return ["Bitte kurz beschreiben, worum es geht.", "problem"];
     if (p.kind === "appointment" && (!p.day || !p.clock)) return ["Bitte Tag und Uhrzeit wählen.", null];
+    if (!p.name) return ["Bitte Ihren Namen eintragen.", "name"];
     return null;
   }
 
@@ -253,7 +273,7 @@
   }
 
   function nachrichtText(p) {
-    const ohneMarke = (s) => s.replace(/^\[(Reparatur|Reservierung|Ankauf|Einsendung)\]\s*/, (x, art) => `${art}: `);
+    const ohneMarke = (s) => s.replace(/^\[(Reparatur|Reservierung|Ankauf|Einsendung)\]\s*/, (x, art) => `${art}: `).replace(/ · Nr\. \S+$/m, ""); // die Artikelkennung braucht nur die Gegenstelle
     const anliegen = [];
     let betreff;
     if (p.kind === "appointment") {
@@ -275,30 +295,35 @@
     return { betreff, text };
   }
 
-  function nachrichtAnbieten(form, p) {
+  function nachrichtOeffnen(form, p, weg) {
     if (form.elements.website && form.elements.website.value) return; // Lockfeld ausgefüllt: Roboter
     const { betreff, text } = nachrichtText(p);
-    const vorname = p.name.split(/\s+/)[0];
-    const wa = L.whatsapp ? `${L.whatsapp}?text=${encodeURIComponent(text)}` : "";
-    const mail = `mailto:${L.email}?subject=${encodeURIComponent(betreff)}&body=${encodeURIComponent(text.replace(/\n/g, "\r\n"))}`;
+    const wa = waLink(text), mail = mailLink(betreff, text), perMail = weg === "mail" || !wa;
+    const app = perMail ? "Ihr E-Mail-Programm" : "WhatsApp";
     const feld = document.createElement("div");
-    feld.className = "erfolg nachricht-bereit";
+    feld.className = "nachricht-bereit";
     feld.setAttribute("role", "status");
-    feld.innerHTML = `<div class="haken">${sym("nachricht")}</div><h3>Fast geschafft, ${esc(vorname)}!</h3>
-      <p>Ihre Nachricht ist fertig geschrieben. Wählen Sie, wie Sie sie senden möchten – dann in der App nur noch auf „Senden“ tippen.</p>
-      <div class="senden-wahl">
-        ${wa ? `<a class="knopf breit" href="${esc(wa)}" target="_blank" rel="noopener" data-senden="whatsapp">${sym("nachricht")}Per WhatsApp senden</a>` : ""}
-        <a class="knopf ${wa ? "zweit " : ""}breit" href="${esc(mail)}" data-senden="mail">${sym("mail")}Per E-Mail senden</a>
-      </div>
+    // Nicht „gesendet“ behaupten: Abgeschickt wird erst in der App, die Seite erfährt davon nichts.
+    feld.innerHTML = `<h3>Jetzt noch auf „Senden“ tippen</h3>
+      <p>${app} öffnet sich mit Ihrer fertigen Nachricht. Erst wenn Sie dort auf „Senden“ tippen, kommt sie bei uns an.</p>
       <div class="nachricht-vorschau"><span class="klein leise">Ihre Nachricht</span><pre>${esc(text)}</pre></div>
-      <p class="klein leise">Lieber anrufen? <a href="${esc(L.telefon_link)}">${esc(L.telefon)}</a> · <button type="button" class="text-knopf" data-aendern>Angaben ändern</button></p>`;
+      <p class="klein leise" style="margin-top:18px">Hat sich nichts geöffnet?</p>
+      <div class="senden-wahl">
+        ${wa ? `<a class="knopf ${perMail ? "zweit " : ""}breit" href="${esc(wa)}" target="_blank" rel="noopener" data-senden="whatsapp">WhatsApp öffnen</a>` : ""}
+        <a class="knopf ${perMail ? "" : "zweit "}breit" href="${esc(mail)}" data-senden="mail">E-Mail öffnen</a>
+        <button class="knopf zweit breit" type="button" data-kopieren>Text kopieren</button>
+      </div>
+      <p class="klein leise">Unsere Nummer: <a href="${esc(L.telefon_link)}">${esc(L.telefon)}</a> · E-Mail: <a href="mailto:${esc(L.email)}">${esc(L.email)}</a></p>
+      <p class="klein"><button type="button" class="text-knopf" data-aendern>Angaben ändern</button></p>`;
     $("[data-aendern]", feld).addEventListener("click", () => { feld.remove(); form.hidden = false; form.scrollIntoView({ block: "nearest" }); });
+    $("[data-kopieren]", feld).addEventListener("click", (ev) => kopieren(ev.currentTarget, text));
     form.hidden = true;
     form.after(feld);
     feld.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    $(`[data-senden="${perMail ? "mail" : "whatsapp"}"]`, feld).click(); // noch im Tipp des Kunden, sonst sperrt der Browser das neue Fenster
   }
 
-  async function senden(form, p, erfolgText) {
+  async function senden(form, p, erfolgText, weg) {
     const knopf = $("button[type=submit]", form);
     const v = (n) => (form.elements[n] ? form.elements[n].value.trim() : "");
     Object.assign(p, { name: v("name"), phone: v("phone"), email: v("email") });
@@ -311,7 +336,7 @@
     const nutzlast = { store_id: D.dienst.store_id, request_id: form.dataset.anfrage, kind: p.kind, name: p.name,
       email: p.email, phone: p.phone, device: p.device || "", problem: p.problem, day: p.day || "", clock: p.clock || "",
       website: v("website"), dauer_ms: Date.now() - geladen };
-    if (NACHRICHT) return nachrichtAnbieten(form, p);
+    if (NACHRICHT) return nachrichtOeffnen(form, p, weg);
     let vorschau = false;
     if (!D.dienst.store_id) {
       vorschau = true; // Vorschau ohne Gegenstelle: nichts senden
@@ -402,7 +427,7 @@
     const namen = ["Gerät", "Modell", "Schaden", "Preis"];
     return `<div class="schritte" aria-hidden="true">${namen.map((x, i) => `<span class="schritt-punkt ${i === n ? "aktiv" : i < n ? "fertig" : ""}">${i + 1}. ${x}</span>`).join("")}</div>`;
   }
-  const kopf = (titel, zurueck) => `<div class="schritt-kopf">${zurueck != null ? `<button class="zurueck" type="button" data-hash="${esc(zurueck)}">Zurück</button>` : "<span></span>"}<h2>${esc(titel)}</h2><span style="width:60px"></span></div>`;
+  const kopf = (titel, zurueck) => `<div class="schritt-kopf">${zurueck != null ? `<button class="zurueck" type="button" data-hash="${esc(zurueck)}">Zurück</button>` : ""}<h2>${esc(titel)}</h2></div>`;
   const hashVon = (...t) => "#" + t.map(encodeURIComponent).join("/");
 
   function finderZeigen() {
@@ -463,29 +488,36 @@
     } else {
       const S = R.schaeden[schaden] || { name: schaden };
       const p = preise().filter((x) => x.norm === normal(modell) && x.schaden === schaden);
+      const name = (x) => x.qualitaet || x.arbeit || S.name;
+      const erklaert = (x) => (L.qualitaeten[x.qualitaet] ? `<small>${esc(L.qualitaeten[x.qualitaet])}</small>` : "");
       let preisHtml;
-      if (!p.length) preisHtml = `<p class="oberzeile" style="color:var(--text-2)">Richtpreis</p><div class="preis-anfrage">Preis auf Anfrage</div><p class="leise">Für dieses Modell nennen wir Ihnen den Preis gern persönlich – meist sofort am Telefon.</p>`;
-      else if (p.length === 1) preisHtml = `<p class="oberzeile">Richtpreis${p[0].qualitaet ? ` · ${esc(p[0].qualitaet)}` : ""}</p><div class="${p[0].item.price_mode === "request" ? "preis-anfrage" : "preis-gross"}">${esc(preisText(p[0].item))}</div>${p[0].item.description ? `<p class="leise klein">${esc(p[0].item.description)}</p>` : ""}`;
-      else preisHtml = `<p class="oberzeile">Richtpreise</p><div class="varianten">${p.map((x) => `<div class="variante"><span>${esc(x.qualitaet || x.arbeit || S.name)}</span><b>${esc(preisText(x.item))}</b></div>`).join("")}</div>`;
+      if (!p.length) preisHtml = `<h3>Preis auf Anfrage</h3><p class="leise" style="margin:0">Für dieses Gerät steht noch kein Preis auf der Seite. Schreiben Sie uns kurz, Gerät und Schaden stehen schon in der Nachricht.</p>`;
+      else if (p.length === 1) preisHtml = `<h3>Richtpreis</h3><div class="${p[0].item.price_mode === "request" ? "preis-anfrage" : "preis-gross"}">${esc(preisText(p[0].item))}</div><p class="leise klein" style="margin:0">${esc(p[0].item.description || [p[0].qualitaet, L.qualitaeten[p[0].qualitaet]].filter(Boolean).join(": "))}</p>`;
+      else preisHtml = `<h3>Richtpreise</h3><div class="varianten">${p.map((x) => `<div class="variante"><span>${esc(name(x))}${erklaert(x)}</span><b>${esc(preisText(x.item))}</b></div>`).join("")}</div>`;
       const anliegen = S.name + (p.length === 1 && p[0].qualitaet ? ` (${p[0].qualitaet})` : "");
-      finder.innerHTML = stufe(3) + kopf(`${modell} · ${S.name}`, hashVon(art, modell)) + `<div class="ergebnis">
-        <div class="karte">${preisHtml}<p class="leise klein" style="margin-top:auto;padding-top:14px">Endpreis nach kurzer Prüfung im Laden. Kein Auftrag ohne Ihr Okay.</p></div>
-        <div class="karte"><div class="zusammenfassung"><span>Gerät: <b>${esc(modell)}</b></span><span>Schaden: <b>${esc(anliegen)}</b></span></div>
-          <div style="display:grid;gap:12px;margin-top:22px">
-            <a class="knopf breit" href="buchen.html?${new URLSearchParams({ geraet: modell, anliegen }).toString()}">${sym("kalender")}Termin buchen</a>
-            <button class="knopf zweit breit" type="button" data-reparatur-anfrage>Anfrage senden</button></div>
-          <p class="klein leise" style="margin:16px 0 0">Lieber sprechen? <a href="${esc(L.telefon_link)}">${esc(L.telefon)}</a></p></div></div>`;
-      $("[data-reparatur-anfrage]", finder).addEventListener("click", () => {
-        const richt = p.length ? p.map((x) => `${x.qualitaet || x.arbeit || S.name}: ${preisText(x.item)}`).join(", ") : "Preis auf Anfrage";
+      const richt = p.length ? p.map((x) => `${name(x)}: ${preisText(x.item)}`).join(", ") : "Preis auf Anfrage";
+      const text = `Hallo ${L.name},\n\nich möchte etwas reparieren lassen:\nGerät: ${modell}\nSchaden: ${S.name}\n${p.length ? `Richtpreis von Ihrer Webseite: ${richt}\n\nWann kann ich vorbeikommen?` : "\nWas kostet das, und wann kann ich vorbeikommen?"}`;
+      const termin = `buchen.html?${new URLSearchParams({ geraet: modell, anliegen }).toString()}`;
+      // Ein Tipp genügt: Die Nachricht ist schon fertig, ein Formular dazwischen kostet nur Anfragen.
+      const wege = NACHRICHT ? `${L.whatsapp ? `<a class="knopf breit" href="${esc(waLink(text))}" target="_blank" rel="noopener">Per WhatsApp anfragen</a>` : ""}
+            <a class="knopf zweit breit" href="${esc(L.telefon_link)}">Anrufen: ${esc(L.telefon)}</a>
+            <a class="knopf zweit breit" href="${esc(termin)}">Wunschtermin anfragen</a>`
+        : `<a class="knopf breit" href="${esc(termin)}">Wunschtermin anfragen</a>
+            <button class="knopf zweit breit" type="button" data-reparatur-anfrage>Anfrage senden</button>`;
+      finder.innerHTML = stufe(3) + kopf(`${modell}, ${S.name}`, hashVon(art, modell)) + `<div class="ergebnis">
+        <div class="karte">${preisHtml}<p class="leise klein" style="margin-top:auto;padding-top:14px">Wir sehen uns das Gerät kurz an und nennen Ihnen den Endpreis, bevor wir anfangen.</p></div>
+        <div class="karte"><div class="wege">${wege}</div>
+          <p class="klein leise" style="margin:16px 0 0">${NACHRICHT ? `Lieber per E-Mail? <a href="${esc(mailLink(`Reparatur-Anfrage: ${modell}`, text))}">${esc(L.email)}</a>` : `Lieber sprechen? <a href="${esc(L.telefon_link)}">${esc(L.telefon)}</a>`}</p></div></div>`;
+      $("[data-reparatur-anfrage]", finder)?.addEventListener("click", () => {
         blattOeffnen("Reparatur anfragen", `<div class="blatt-bezug"><b>${esc(modell)}</b> · ${esc(anliegen)}<br><span class="leise">Richtpreis: ${esc(richt)}</span></div>
           <form class="formular" novalidate data-blatt-form>
           <label class="feld"><span>Was ist passiert? (freiwillig)</span><textarea name="nachricht" maxlength="1500" placeholder="z. B. seit gestern Streifen im Bild"></textarea></label>${KONTAKT_HTML}
-          <button class="knopf breit" type="submit">Anfrage senden</button></form>`);
+          ${sendenHtml("Anfrage senden")}</form>`);
         $("[data-blatt-form]", blatt).addEventListener("submit", (ev) => {
           ev.preventDefault();
           const f = ev.currentTarget;
           senden(f, { kind: "repair", device: modell, problem: `[Reparatur] ${anliegen} – Richtpreis: ${richt}\n${f.elements.nachricht.value.trim()}`.trim() },
-            "Wir melden uns mit dem genauen Preis und einem Termin.");
+            "Wir melden uns mit dem genauen Preis und einem Termin.", ev.submitter?.value);
         });
       });
     }
@@ -511,20 +543,18 @@
   function shopZeichnen() {
     const ziel = $("#produkte"); if (!ziel) return;
     const kat = (t) => { const l = t.toLowerCase(); return (L.kategorien.find((k) => k.worte.some((w) => l.includes(w))) || L.kategorien[0]).id; };
-    const symbol = (t) => { const l = t.toLowerCase();
-      return /panzer|glas|folie/.test(l) ? "glas" : /hülle|huelle|case|cover/.test(l) ? "huelle" : /kabel/.test(l) ? "kabel" : /netzteil|lade|adapter/.test(l) ? "netzteil" : /ipad|tab/.test(l) ? "tablet" : /macbook|laptop/.test(l) ? "laptop" : /watch/.test(l) ? "watch" : "smartphone"; };
-    ziel.innerHTML = D.katalog.items.filter((i) => i.kind === "product").map((i) => `<article class="produkt" data-kategorie="${esc(kat(i.title))}">
-      <div class="produkt-bild">${i.image ? `<img src="${esc(i.image)}" alt="" loading="lazy">` : sym(symbol(i.title))}</div>
-      <div class="produkt-text">${i.availability ? `<span class="verfuegbar">${esc(i.availability)}</span>` : ""}<h3>${esc(i.title)}${i.beispiel && D.vorschau ? ' <span class="platzhalter">Beispiel</span>' : ""}</h3>
-      <p>${esc(i.description || "")}</p><div class="preis">${esc(preisText(i))}</div>
-      <button class="knopf klein" type="button" data-reservieren="${esc(i.id)}">Reservieren</button></div></article>`).join("");
+    ziel.innerHTML = D.katalog.items.filter((i) => i.kind === "product").map((i) => `<article class="produkt" data-kategorie="${esc(kat(i.title))}">${i.image ? `<img src="${esc(i.image)}" alt="" loading="lazy">` : ""}
+      <div class="produkt-text"><h3>${esc(i.title)}${i.beispiel && D.vorschau ? ' <span class="platzhalter">Beispiel</span>' : ""}</h3><p>${esc(i.description || "")}</p>${i.availability ? `<span class="verfuegbar">${esc(i.availability)}</span>` : ""}</div>
+      <div class="produkt-kauf"><span class="preis">${esc(preisText(i))}</span>${i.price_mode === "request" || i.price_cents == null
+        ? `<a class="knopf zweit klein" href="${esc(waLink(`Hallo ${L.name}, ich interessiere mich für: ${i.title}. Was haben Sie da, und was kostet das?`))}" target="_blank" rel="noopener">Per WhatsApp fragen</a>`
+        : `<button class="knopf klein" type="button" data-reservieren="${esc(i.id)}">Reservieren</button>`}</div></article>`).join("");
     shopFiltern();
   }
   function shopFiltern() {
     const aktiv = $("#shop-filter [aria-pressed=true]")?.dataset.filter || "";
     let n = 0;
     $$("#produkte .produkt").forEach((p) => { const zeigen = !aktiv || p.dataset.kategorie === aktiv; p.hidden = !zeigen; n += zeigen; });
-    const z = $("#shop-anzahl"); if (z) z.textContent = `${n} ${n === 1 ? "Artikel" : "Artikel"}`;
+    const z = $("#shop-anzahl"); if (z) z.textContent = `${n} Artikel`;
   }
   if ($("#produkte")) {
     $("#shop-filter").addEventListener("click", (ev) => {
@@ -538,13 +568,13 @@
       const it = D.katalog.items.find((i) => i.id === b.dataset.reservieren); if (!it) return;
       blattOeffnen("Reservieren", `<div class="blatt-bezug"><b>${esc(it.title)}</b> · ${esc(preisText(it))}<br><span class="leise">Abholen und bezahlen im Laden.</span></div>
         <form class="formular" novalidate data-blatt-form>
-        <label class="feld"><span>Für welches Modell? / Wunsch (freiwillig)</span><textarea name="nachricht" maxlength="1200" placeholder="z. B. für iPhone 15, Farbe Schwarz"></textarea></label>${KONTAKT_HTML}
-        <button class="knopf breit" type="submit">Reservieren</button></form>`);
+        <label class="feld"><span>Für welches Modell?</span><textarea name="nachricht" maxlength="1200" placeholder="z. B. für iPhone 15, Farbe Schwarz"></textarea></label>${KONTAKT_HTML}
+        ${sendenHtml("Reservieren")}</form>`);
       $("[data-blatt-form]", blatt).addEventListener("submit", (ev2) => {
         ev2.preventDefault();
         const f = ev2.currentTarget;
         senden(f, { kind: "general", device: it.title, problem: `[Reservierung] ${it.title} · ${preisText(it)} · Nr. ${it.id}\nAbholung im Laden.\n${f.elements.nachricht.value.trim()}`.trim() },
-          "Wir legen den Artikel zurück und melden uns, sobald er abholbereit ist.");
+          "Wir legen den Artikel zurück und melden uns, sobald er abholbereit ist.", ev2.submitter?.value);
       });
     });
     shopFiltern();
@@ -607,22 +637,23 @@
     form.addEventListener("submit", (ev) => {
       ev.preventDefault();
       const v = (n) => (form.elements[n] ? form.elements[n].value.trim() : "");
+      const weg = ev.submitter?.value;
       if (art === "termin") {
         senden(form, { kind: "appointment", device: v("device"), problem: v("problem"), day: form.dataset.tag, clock: form.dataset.uhr },
-          `Ihr Wunschtermin: ${form.dataset.tag ? form.dataset.tag.split("-").reverse().join(".") : ""}, ${form.dataset.uhr || ""} Uhr. Wir bestätigen ihn kurz per Anruf oder E-Mail.`);
+          `Ihr Wunschtermin: ${form.dataset.tag ? form.dataset.tag.split("-").reverse().join(".") : ""}, ${form.dataset.uhr || ""} Uhr. Wir bestätigen ihn kurz per Anruf oder E-Mail.`, weg);
       } else if (art === "ankauf") {
         if (!v("modell")) return fehlerZeigen(form, "Bitte Marke und Modell eintragen.", "modell");
-        const teile = [`Art: ${chipWert(form, "art")[0] || "–"}`, `Speicher: ${chipWert(form, "speicher")[0] || "–"}`,
-          `Zustand: ${chipWert(form, "zustand")[0] || "–"}`, `Dabei: ${chipWert(form, "dabei").join(", ") || "–"}`];
+        const teile = [["Art", "art"], ["Speicher", "speicher"], ["Zustand", "zustand"], ["Dabei", "dabei"]]
+          .map(([name, feld]) => [name, chipWert(form, feld).join(", ")]).filter(([, wert]) => wert).map((t) => t.join(": "));
         senden(form, { kind: "general", device: v("modell"), problem: `[Ankauf] ${teile.join(" · ")}\n${v("nachricht")}`.trim() },
-          "Wir prüfen Ihre Angaben und melden uns mit einem Angebot.");
+          "Wir prüfen Ihre Angaben und melden uns mit einem Angebot.", weg);
       } else if (art === "einsenden") {
         if (!v("device")) return fehlerZeigen(form, "Bitte das Gerät angeben.", "device");
         if (!v("problem")) return fehlerZeigen(form, "Bitte kurz beschreiben, was kaputt ist.", "problem");
         senden(form, { kind: "repair", device: v("device"), problem: `[Einsendung] Ich möchte mein Gerät einschicken.\nSchaden: ${v("problem")}` },
-          "Ihre Anmeldung ist angekommen. Wir melden uns mit allem, was Sie für den Versand brauchen.");
+          "Ihre Anmeldung ist angekommen. Wir melden uns mit allem, was Sie für den Versand brauchen.", weg);
       } else {
-        senden(form, { kind: "general", device: "", problem: v("problem") }, "Ihre Nachricht ist angekommen. Wir melden uns so schnell wie möglich.");
+        senden(form, { kind: "general", device: "", problem: v("problem") }, "Ihre Nachricht ist angekommen. Wir melden uns so schnell wie möglich.", weg);
       }
     });
   });
@@ -730,6 +761,7 @@
   // ------------------------------------------------------------ Start
   zeitenZeigen();
   finderZeigen();
+  if (finder && location.hash) finder.scrollIntoView({ block: "start", behavior: "instant" }); // z. B. von der Preistafel: gleich zum Preis
   liveHolen().then((site) => {
     if (!site) return;
     liveUebernehmen(site);
@@ -738,6 +770,4 @@
     const termin = $('form[data-formular="termin"]');
     if (termin && site.hours) termineZeichnen(termin);
   });
-  // Vorschau ohne Gegenstelle: Beispiel-Schilder im Shop aus den eingebauten Daten zeigen
-  if (SEITE === "shop" && !D.dienst.store_id) shopZeichnen();
 })();
